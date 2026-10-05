@@ -47,7 +47,7 @@ public class User {
     @Column(name = "last_seen_at")
     private OffsetDateTime lastSeenAt;
 
-    protected User() {}
+    public User() {}
 
     public UUID getId() { return id; }
     public String getName() { return name; }

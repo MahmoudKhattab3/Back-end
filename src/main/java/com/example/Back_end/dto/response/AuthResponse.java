@@ -1,4 +1,7 @@
 package com.example.Back_end.dto.response;
 
-public record AuthResponse(String accessToken, String tokenType, long expiresIn, UserResponse user) {
+import java.util.UUID;
+
+public record AuthResponse(String accessToken, String refreshToken, String tokenType, long expiresIn,
+        long refreshExpiresIn, UUID deviceId, UserResponse user) {
 }

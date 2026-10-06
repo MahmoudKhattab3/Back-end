@@ -11,6 +11,9 @@ import com.example.Back_end.exception.DuplicateResourceException;
 import com.example.Back_end.exception.InvalidCredentialsException;
 import com.example.Back_end.mapper.UserMapper;
 import com.example.Back_end.repository.UserRepository;
+import com.example.Back_end.repository.DeviceRepository;
+import com.example.Back_end.repository.UserSessionRepository;
+import com.example.Back_end.entity.UserSession;
 import com.example.Back_end.security.JwtService;
 import com.example.Back_end.service.FileStorageService;
 import java.util.Optional;
@@ -28,6 +31,10 @@ class AuthServiceImplTest {
     @Mock
     UserRepository users;
     @Mock
+    DeviceRepository devices;
+    @Mock
+    UserSessionRepository sessions;
+    @Mock
     FileStorageService files;
     @Mock
     UserMapper mapper;
@@ -38,7 +45,7 @@ class AuthServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new AuthServiceImpl(users, encoder, files, mapper, jwt, 86_400_000L);
+        service = new AuthServiceImpl(users, devices, sessions, encoder, files, mapper, jwt, 86_400_000L, 2_592_000_000L);
     }
 
     private RegisterRequest registration() {
@@ -98,7 +105,12 @@ class AuthServiceImplTest {
         when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
         when(jwt.generateToken(user)).thenReturn("token");
         when(mapper.toResponse(user)).thenReturn(mock(UserResponse.class));
+        when(devices.save(any())).thenAnswer(i -> i.getArgument(0));
         assertEquals("token", service.login(new LoginRequest(" Alice@Example.Com ", "password1")).accessToken());
+        ArgumentCaptor<UserSession> sessionCaptor = ArgumentCaptor.forClass(UserSession.class);
+        verify(sessions).save(sessionCaptor.capture());
+        assertNotNull(sessionCaptor.getValue().getRefreshTokenHash());
+        assertNotEquals("token", sessionCaptor.getValue().getRefreshTokenHash());
     }
 
     @Test

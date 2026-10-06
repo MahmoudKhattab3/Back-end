@@ -1,6 +1,8 @@
 package com.example.Back_end.controller;
 
 import com.example.Back_end.dto.request.LoginRequest;
+import com.example.Back_end.dto.request.LogoutRequest;
+import com.example.Back_end.dto.request.RefreshTokenRequest;
 import com.example.Back_end.dto.request.RegisterRequest;
 import com.example.Back_end.dto.response.AuthResponse;
 import com.example.Back_end.dto.response.UserResponse;
@@ -34,5 +36,16 @@ public class AuthController {
     @PostMapping(value = "/login", consumes = "application/json")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
+    }
+
+    @PostMapping(value = "/refresh", consumes = "application/json")
+    public AuthResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return authService.refresh(request);
+    }
+
+    @PostMapping(value = "/logout", consumes = "application/json")
+    public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request) {
+        authService.logout(request);
+        return ResponseEntity.noContent().build();
     }
 }

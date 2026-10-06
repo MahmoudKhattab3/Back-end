@@ -25,7 +25,7 @@ public class ConversationMember {
     @Column(name = "archived_at")
     private OffsetDateTime archivedAt;
 
-    protected ConversationMember() {
+    public ConversationMember() {
     }
 
     public ConversationMemberId getId() {

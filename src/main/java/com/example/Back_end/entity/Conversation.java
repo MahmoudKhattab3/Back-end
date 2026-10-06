@@ -16,6 +16,8 @@ public class Conversation {
     private String type;
     @Column(length = 150)
     private String title;
+    @Column(name = "direct_key", unique = true, length = 80)
+    private String directKey;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by")
     private User createdBy;
@@ -26,7 +28,7 @@ public class Conversation {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    protected Conversation() {
+    public Conversation() {
     }
 
     public UUID getId() {
@@ -48,6 +50,8 @@ public class Conversation {
     public void setTitle(String title) {
         this.title = title;
     }
+    public String getDirectKey() { return directKey; }
+    public void setDirectKey(String directKey) { this.directKey = directKey; }
 
     public User getCreatedBy() {
         return createdBy;

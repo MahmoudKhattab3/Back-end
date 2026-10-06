@@ -27,7 +27,7 @@ public class UserSession {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    protected UserSession() {
+    public UserSession() {
     }
 
     public UUID getId() {

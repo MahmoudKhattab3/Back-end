@@ -26,7 +26,7 @@ public class Device {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    protected Device() {
+    public Device() {
     }
 
     public UUID getId() {

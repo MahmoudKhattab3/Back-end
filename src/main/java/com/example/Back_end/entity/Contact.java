@@ -5,33 +5,28 @@ import java.time.OffsetDateTime;
 import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
-@Table(name = "contacts")
+@Table(name = "contacts", uniqueConstraints = @UniqueConstraint(name = "uk_contacts_owner_contact_user", columnNames = {"owner_id", "contact_user_id"}), indexes = @Index(name = "idx_contacts_owner", columnList = "owner_id"))
 public class Contact {
-    @EmbeddedId
-    private ContactId id;
-    @MapsId("ownerId")
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private java.util.UUID id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id")
     private User owner;
-    @MapsId("contactUserId")
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "contact_user_id")
     private User contactUser;
-    @Column(length = 100)
+    @Column(length = 50)
     private String nickname;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    protected Contact() {
+    public Contact() {
     }
 
-    public ContactId getId() {
+    public java.util.UUID getId() {
         return id;
-    }
-
-    public void setId(ContactId id) {
-        this.id = id;
     }
 
     public User getOwner() {

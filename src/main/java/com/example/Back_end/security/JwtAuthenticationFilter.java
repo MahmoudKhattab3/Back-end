@@ -1,4 +1,5 @@
 package com.example.Back_end.security;
+import com.example.Back_end.aspect.NoLog;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,7 +11,9 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.slf4j.MDC;
 @Component
+@NoLog
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwt; private final CustomUserDetailsService users;
     public JwtAuthenticationFilter(JwtService jwt, CustomUserDetailsService users) { this.jwt = jwt; this.users = users; }
@@ -24,6 +27,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UserDetails details = users.loadUserByUsername(subject);
                 if (jwt.isValid(token, details.getUsername())) {
                     UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities());
+                    MDC.put("userId", details.getUsername());
                     auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request)); SecurityContextHolder.getContext().setAuthentication(auth);
                 }
             }

@@ -6,7 +6,11 @@ import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
 
 @Entity
-@Table(name = "messages")
+@Table(name = "messages", indexes = {
+        @Index(name = "idx_messages_conversation_id_id", columnList = "conversation_id,id")
+}, uniqueConstraints = {
+        @UniqueConstraint(name = "uk_messages_sender_client_message", columnNames = { "sender_id", "client_message_id" })
+})
 public class Message {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -17,6 +21,8 @@ public class Message {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sender_id")
     private User sender;
+    @Column(name = "client_message_id", length = 36)
+    private String clientMessageId;
     @Column(name = "content_type", nullable = false, length = 20)
     private String contentType = "text";
     @Column(columnDefinition = "text")
@@ -31,7 +37,7 @@ public class Message {
     @Column(name = "expires_at")
     private OffsetDateTime expiresAt;
 
-    protected Message() {
+    public Message() {
     }
 
     public UUID getId() {
@@ -52,6 +58,14 @@ public class Message {
 
     public void setSender(User sender) {
         this.sender = sender;
+    }
+
+    public String getClientMessageId() {
+        return clientMessageId;
+    }
+
+    public void setClientMessageId(String clientMessageId) {
+        this.clientMessageId = clientMessageId;
     }
 
     public String getContentType() {

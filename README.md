@@ -916,3 +916,96 @@ sequenceDiagram
 | **`DuplicateResourceException` / `DataIntegrityViolationException`** | Email or phone already in use during registration; contact already added | `409 Conflict` | `{"timestamp": "...", "status": 409, "error": "Email is already in use", "path": "..."}` |
 | **`Exception`** | Unhandled internal runtime exception | `500 Internal Server Error` | `{"timestamp": "...", "status": 500, "error": "An unexpected error occurred", "path": "..."}` |
 
+---
+
+# 6. Real-Time Delivery Setup and Client Contract
+
+Messages and receipts live in PostgreSQL. RabbitMQ and Redis are coordination and delivery accelerators; neither stores message content. RabbitMQ message bodies contain identifiers only. The WebSocket push payload is loaded from PostgreSQL immediately before it is sent to the recipient.
+
+## Local services on Windows
+
+### PostgreSQL
+
+Run PostgreSQL on `localhost:5432` and create the database configured by `spring.datasource.url` (`Communication` by default). Set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` for a local or hosted database. Hibernate `ddl-auto=update` creates the added message, receipt, and outbox columns and tables.
+
+### RabbitMQ
+
+1. Install a current Erlang/OTP build supported by RabbitMQ, then install RabbitMQ Server using the official Windows installer.
+2. Enable the management plugin from an elevated command prompt in RabbitMQ's `sbin` directory: `rabbitmq-plugins.bat enable rabbitmq_management`.
+3. Start the RabbitMQ service and open [http://localhost:15672](http://localhost:15672). The default local account is `guest` / `guest`; guest access is restricted to localhost.
+4. For a shared or production broker, create a dedicated `chat` virtual host, a non-guest user, and grant that user permissions on the vhost. Configure `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, and `RABBITMQ_VIRTUAL_HOST`.
+
+The application declares `chat.events`, `chat.retry`, `chat.dlx`, `chat.push`, and `chat.push.fanout`, the delivery/retry/DLQ queues, and one short-lived push queue per running instance. The management UI's **Queues and Streams** page shows queue depth, consumers, and DLQ messages.
+
+### Redis
+
+Choose one local option:
+
+- **WSL:** install Redis in a supported Linux distribution, start `redis-server`, and expose it on `localhost:6379`.
+- **Memurai:** install the Windows compatible Redis server and leave it listening on `localhost:6379`.
+
+Set `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, and `REDIS_PASSWORD` as needed. To run without Redis, set `REDIS_ENABLED=false`; this uses in-memory rate limits, locks, typing, unread counts, and local presence with RabbitMQ fanout for push routing. PostgreSQL remains authoritative.
+
+Redis inspection examples (run from WSL or a Redis CLI):
+
+```text
+redis-cli HGETALL chat:presence:<user-uuid>
+redis-cli TTL chat:presence:<user-uuid>
+redis-cli HGETALL chat:unread:<user-uuid>
+redis-cli GET chat:typing:<chat-uuid>:<user-uuid>
+redis-cli TTL chat:typing:<chat-uuid>:<user-uuid>
+redis-cli GET chat:rl:send:<user-uuid>
+redis-cli GET chat:lock:retry-scheduler
+```
+
+To inspect currently tracked online users without blocking Redis, scan the presence keys and check each hash:
+
+```text
+redis-cli --scan --pattern 'chat:presence:*'
+redis-cli HLEN chat:presence:<user-uuid>
+```
+
+Presence hash values include instance ID, connection time, and last heartbeat. Presence keys expire after 60 seconds and heartbeat every 20 seconds. Unread and rate-limit keys also expire; typing keys expire after 5 seconds. Do not put message bodies, JWTs, or passwords in Redis.
+
+## WebSocket client contract
+
+Connect to `/ws` and send the JWT on the STOMP `CONNECT` frame as `Authorization: Bearer <access-token>`. The server sets the STOMP principal from the token subject's user record; the client never supplies a sender ID. Subscribe to:
+
+- `/user/queue/messages` for pushed or replayed messages.
+- `/user/queue/acks` for server, delivered, and read acknowledgements.
+- `/user/queue/errors` for structured request errors, including `RATE_LIMITED`.
+- `/user/queue/typing` for ephemeral typing indicators.
+
+Send application frames to these destinations:
+
+| Destination | Example JSON |
+| --- | --- |
+| `/app/chat.send` | `{"clientMessageId":"<new-uuid>","chatId":"<chat-uuid>","type":"TEXT","content":"hello"}` |
+| `/app/chat.ack.delivered` | `{"messageIds":["<message-uuid>"]}` |
+| `/app/chat.ack.read` | `{"chatId":"<chat-uuid>","upToMessageId":"<message-uuid>"}` |
+| `/app/chat.typing` | `{"chatId":"<chat-uuid>","typing":true}` |
+
+Generate a fresh `clientMessageId` UUID before the first send and reuse it for every retry of that same logical send. The server replies with `SERVER_ACK` after PostgreSQL commits. The client should deduplicate incoming messages by `messageId`, then send `DELIVERED_ACK` only after its device receives the message and `READ_ACK` after the user reads through the selected message. Online presence alone never marks a receipt delivered.
+
+On reconnect, subscribe to `/user/queue/messages` to start server-side pending delivery. The client can also resync through `GET /api/v1/messages/pending?afterId=<message-uuid>&limit=100`. For history, request `GET /api/v1/chats/{chatId}/messages?limit=30`, then pass the oldest returned `messageId` as `beforeId` for the next page. Legacy page/size pagination remains available when cursor parameters are omitted. All message-history and pending endpoints check membership and exclude expired messages.
+
+## Delivery sequences
+
+1. **Online:** the send transaction writes the message, PENDING receipts, and an IDs-only outbox event. The relay publishes after commit and confirms RabbitMQ acceptance. The delivery consumer checks presence, routes a push event to each owning instance, and that instance loads the content from PostgreSQL and pushes it over STOMP. Only the client DELIVERED acknowledgement changes receipt state.
+2. **Offline then reconnect:** no Redis owner means the delivery consumer acknowledges the RabbitMQ event while receipts remain PENDING in PostgreSQL. On `/user/queue/messages` subscription, the asynchronous dispatcher replays unexpired pending messages in batches and rebuilds unread counters.
+3. **Retry and DLQ:** delivery failures are sent through the 5-second, 30-second, and 5-minute retry queues. After the configured retry count, the event is copied to `chat.delivery.dlq`. Push events are intentionally ephemeral; PENDING PostgreSQL receipts and reconnect delivery remain the recovery path.
+4. **Crash after commit before publish:** the message and outbox event commit together. If the process dies before publishing, another relay instance claims the NEW outbox row with `FOR UPDATE SKIP LOCKED` and publishes it later.
+5. **Instance crash with stale presence:** per-session heartbeats refresh the presence hash and its TTL. A crashed instance stops refreshing it; stale sessions expire within the TTL or are pruned during presence reads.
+6. **Redis outage:** operations use the in-memory fallback and log a Redis fallback warning. Delivery routing uses the fanout exchange so any instance with a local socket can push. If a push is lost, the PostgreSQL receipt remains PENDING and reconnect replay can deliver it.
+7. **Expiration:** expiration batches change PENDING receipts to EXPIRED and apply `NULLIFY` (default) or `DELETE` to expired message content. Queries and consumers filter by `expires_at`, so an overdue message is not delivered while the scheduler is waiting.
+8. **Two instances:** Redis presence records the instance IDs that own each recipient's sessions. The delivery consumer routes to `chat.push` using those IDs; only the instance whose `SimpUserRegistry` has the local session sends the STOMP frame. With Redis disabled, each instance uses an exclusive fanout queue and checks its own local registry.
+
+## Operations
+
+- **RabbitMQ management:** inspect `chat.delivery.q`, each retry queue, `chat.delivery.dlq`, ready/unacknowledged counts, consumer counts, and publisher/consumer rates. To replay a DLQ item, inspect the IDs-only JSON body and republish it from the management UI to `chat.events` with routing key `message.created`. The consumer reloads PostgreSQL state and safely ignores non-PENDING/expired receipts.
+- **PostgreSQL:** monitor NEW/FAILED outbox rows and PENDING receipts. Outbox rows with `FAILED` status need operator review; published rows older than `app.outbox.cleanup-days` are removed in batches.
+- **Redis:** use the examples above to inspect presence, unread, typing, rate-limit, and lock keys. Every key is under the `chat:` namespace and has a TTL.
+- **Metrics:** `/actuator/metrics` exposes `chat.outbox.new`, `chat.outbox.failed`, `chat.receipts.pending`, and `chat.redis.fallbacks`. Also watch RabbitMQ queue depth/DLQ size, active consumers, outbox backlog, pending receipt count, and Redis fallback warning volume.
+
+There is no Docker requirement. A local `docker-compose.yml` can be added as an optional development convenience, but the configuration assumes services on localhost by default.
+

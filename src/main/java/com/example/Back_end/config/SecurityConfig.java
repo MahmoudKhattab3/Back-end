@@ -37,7 +37,7 @@ public class SecurityConfig {
     }
     @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter, RequestCorrelationFilter correlationFilter, ObjectMapper mapper) throws Exception {
         http.csrf(csrf -> csrf.disable()).cors(Customizer.withDefaults()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(a -> a.requestMatchers("/api/v1/auth/**", "/uploads/**").permitAll().anyRequest().authenticated())
+                .authorizeHttpRequests(a -> a.requestMatchers("/api/v1/auth/**", "/uploads/**", "/ws/**").permitAll().anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> writeError(mapper, res, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", req.getRequestURI()))
                         .accessDeniedHandler((req, res, ex) -> writeError(mapper, res, HttpServletResponse.SC_FORBIDDEN, "Forbidden", req.getRequestURI())))
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)

@@ -28,9 +28,24 @@ public class ChatController {
         return service.direct(request);
     }
 
-    @GetMapping("/{chatId}/messages")
+    @GetMapping(value = "/{chatId}/messages", params = { "!beforeId", "!limit" })
     public Page<MessageResponse> messages(@PathVariable UUID chatId,
             @PageableDefault(size = 30, sort = "sentAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.messages(chatId, pageable);
+    }
+
+    @GetMapping(value = "/{chatId}/messages", params = "beforeId")
+    public java.util.List<MessageResponse> messagesBefore(
+            @PathVariable UUID chatId,
+            @RequestParam UUID beforeId,
+            @RequestParam(defaultValue = "30") int limit) {
+        return service.messagesBefore(chatId, beforeId, limit);
+    }
+
+    @GetMapping(value = "/{chatId}/messages", params = { "limit", "!beforeId" })
+    public java.util.List<MessageResponse> latestMessages(
+            @PathVariable UUID chatId,
+            @RequestParam(defaultValue = "30") int limit) {
+        return service.messagesBefore(chatId, null, limit);
     }
 }
